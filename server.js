@@ -23,11 +23,12 @@ cloudinary.config({
 app.use(
   cors({
     origin: (origin, callback) => {
-      const allowed = [
-        "https://fabriskin.com",
-        "https://www.fabriskin.com",
-        "http://localhost:3000",
-      ];
+ const allowed = [
+  "https://fabriskin.com",
+  "https://www.fabriskin.com",
+  "https://8u9gf0-uj.myshopify.com",
+  "http://localhost:3000",
+];
       if (!origin || allowed.includes(origin)) callback(null, true);
       else callback(new Error("CORS blocked"));
     },
