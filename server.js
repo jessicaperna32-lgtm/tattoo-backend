@@ -280,7 +280,13 @@ a timeless object that merges art, technology, and personal identity.
     const outputUrl = await uploadToCloudinary(outputBuffer, "tattoo_final_sculptures");
     console.log(`✅ [${jobId}] Generazione completata: ${outputUrl}`);
 
-    jobs.set(jobId, { status: "success", result: { finalImageUrl: outputUrl } });
+jobs.set(jobId, {
+    ...jobs.get(jobId),
+    status: "success",
+    result: {
+        finalImageUrl: outputUrl
+    }
+});
   } catch (err) {
     console.error(`❌ [${jobId}] Errore pipeline Gemini:`, err);
     jobs.set(jobId, { status: "failed", error: err.message });
