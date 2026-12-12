@@ -6,6 +6,7 @@ import express from "express";
 import cors from "cors";
 import multer from "multer";
 import fetch from "node-fetch";
+import { randomUUID } from "node:crypto";
 import pkg from "cloudinary";
 const { v2: cloudinary } = pkg;
 
@@ -40,11 +41,26 @@ app.options(/.*/, cors());
 app.use(express.json({ limit: "10mb" }));
 
 // === MULTER CONFIG ===
-const upload = multer({ storage: multer.memoryStorage() });
-
+// === MULTER CONFIG ===
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 30 * 1024 * 1024,
+    files: 3
+  }
+});
+// === STORAGE TEMPORANEO PER I JOB ===
 // === STORAGE TEMPORANEO PER I JOB ===
 const jobs = new Map();
 
+// === LIMITI DI SICUREZZA AI ===
+const MAX_DAILY_GENERATIONS = 50;
+const MAX_CONCURRENT_GENERATIONS = 3;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+let generationHistory = [];
+let activeGenerations = 0;
 // === FUNZIONE UPLOAD CLOUDINARY ===
 const uploadToCloudinary = (buffer, folder = "tattoo_uploads") =>
   new Promise((resolve, reject) => {
@@ -62,7 +78,35 @@ const uploadToCloudinary = (buffer, folder = "tattoo_uploads") =>
 app.get("/", (req, res) => res.send("✅ Backend Gemini Multi-Foto attivo!"));
 
 // === 🔹 UPLOAD MULTIPLO (1–3 FILES) ===
-app.post("/api/upload", upload.array("tattoo_images", 3), async (req, res) => {
+// === CONTROLLO LIMITI GENERAZIONI ===
+function checkGenerationLimits(req, res, next) {
+  const now = Date.now();
+
+  generationHistory = generationHistory.filter(
+    timestamp => now - timestamp < DAY_MS
+  );
+
+  if (generationHistory.length >= MAX_DAILY_GENERATIONS) {
+    return res.status(429).json({
+      success: false,
+      error: "Limite giornaliero raggiunto. Riprova più tardi."
+    });
+  }
+
+  if (activeGenerations >= MAX_CONCURRENT_GENERATIONS) {
+    return res.status(429).json({
+      success: false,
+      error: "Il servizio è momentaneamente occupato. Riprova tra poco."
+    });
+  }
+
+  next();
+}
+app.post(
+  "/api/upload",
+  checkGenerationLimits,
+  upload.array("tattoo_images", 3),
+  async (req, res) => {
   try {
     const files = req.files;
 
@@ -81,10 +125,30 @@ app.post("/api/upload", upload.array("tattoo_images", 3), async (req, res) => {
     for (const file of files) {
       const url = await uploadToCloudinary(file.buffer, "tattoo_originals");
       uploadedUrls.push(url);
-      console.log("☁️ Caricata su Cloudinary:", url);
+    
     }
+// Ricontrollo dei limiti prima di avviare Gemini
+generationHistory = generationHistory.filter(
+  timestamp => Date.now() - timestamp < DAY_MS
+);
 
-    const jobId = Date.now().toString();
+if (generationHistory.length >= MAX_DAILY_GENERATIONS) {
+  return res.status(429).json({
+    success: false,
+    error: "Limite giornaliero raggiunto. Riprova più tardi."
+  });
+}
+
+if (activeGenerations >= MAX_CONCURRENT_GENERATIONS) {
+  return res.status(429).json({
+    success: false,
+    error: "Servizio momentaneamente occupato. Riprova tra poco."
+  });
+}
+
+generationHistory.push(Date.now());
+activeGenerations++;
+   const jobId = randomUUID();
     jobs.set(jobId, { status: "pending", imageUrls: uploadedUrls });
 
     // Avvia elaborazione AI in background con la prima immagine (o più)
@@ -262,7 +326,7 @@ a timeless object that merges art, technology, and personal identity.
     );
 
     const geminiData = await geminiResponse.json();
-    console.log(`🎨 [${jobId}] Risposta Gemini:`, geminiData);
+
 
     const candidate = geminiData?.candidates?.[0];
     let base64Output = null;
@@ -278,7 +342,7 @@ a timeless object that merges art, technology, and personal identity.
     // Upload finale su Cloudinary
     const outputBuffer = Buffer.from(base64Output, "base64");
     const outputUrl = await uploadToCloudinary(outputBuffer, "tattoo_final_sculptures");
-    console.log(`✅ [${jobId}] Generazione completata: ${outputUrl}`);
+  
 
 jobs.set(jobId, {
     ...jobs.get(jobId),
@@ -287,9 +351,11 @@ jobs.set(jobId, {
         finalImageUrl: outputUrl
     }
 });
-  } catch (err) {
+} catch (err) {
     console.error(`❌ [${jobId}] Errore pipeline Gemini:`, err);
     jobs.set(jobId, { status: "failed", error: err.message });
+  } finally {
+    activeGenerations = Math.max(0, activeGenerations - 1);
   }
 }
 
