@@ -62,10 +62,24 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 let generationHistory = [];
 let activeGenerations = 0;
 // === FUNZIONE UPLOAD CLOUDINARY ===
-const uploadToCloudinary = (buffer, folder = "tattoo_uploads") =>
+const uploadToCloudinary = (
+  buffer,
+  folder = "tattoo_uploads",
+ 
+  publicId = null
+) =>
   new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
-      { folder, resource_type: "image", format: "png", quality: "auto:best" },
+     {
+  folder,
+       ...(publicId ? { public_id: publicId } : {}),
+  resource_type: "image",
+  format: "png",
+  quality: "auto:best",
+  type: folder === "tattoo_originals"
+    ? "authenticated"
+    : "upload"
+},
       (err, result) => {
         if (err) reject(err);
         else resolve(result.secure_url);
@@ -121,9 +135,14 @@ app.post(
     console.log(`📸 ${files.length} file ricevuti:`);
 
     // Upload di tutte le immagini su Cloudinary
+    const jobId = randomUUID();
     const uploadedUrls = [];
     for (const file of files) {
-      const url = await uploadToCloudinary(file.buffer, "tattoo_originals");
+      const url = await uploadToCloudinary(
+  file.buffer,
+  "tattoo_originals",
+  `${jobId}_${uploadedUrls.length + 1}`
+);
       uploadedUrls.push(url);
     
     }
@@ -148,7 +167,7 @@ if (activeGenerations >= MAX_CONCURRENT_GENERATIONS) {
 
 generationHistory.push(Date.now());
 activeGenerations++;
-   const jobId = randomUUID();
+   
     jobs.set(jobId, { status: "pending", imageUrls: uploadedUrls });
 
     // Avvia elaborazione AI in background con la prima immagine (o più)
