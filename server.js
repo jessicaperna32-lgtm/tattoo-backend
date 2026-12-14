@@ -24,7 +24,9 @@ cloudinary.config({
 app.use(
   cors({
     origin: (origin, callback) => {
- const allowed = [
+const allowed = [
+  "https://fabriskin.it",
+  "https://www.fabriskin.it",
   "https://fabriskin.com",
   "https://www.fabriskin.com",
   "https://8u9gf0-uj.myshopify.com",
